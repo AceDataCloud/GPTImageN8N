@@ -65,10 +65,22 @@ export const properties: INodeProperties[] = [
         "action": "Get a task"
       },
       {
+        "name": "Get by Trace ID",
+        "value": "getByTrace",
+        "description": "Retrieve the original task using its trace ID",
+        "action": "Get a task by trace ID"
+      },
+      {
         "name": "Get Many",
         "value": "getMany",
         "description": "Retrieve up to 50 specific task IDs",
         "action": "Get many tasks"
+      },
+      {
+        "name": "Get Many by Trace IDs",
+        "value": "getManyByTrace",
+        "description": "Retrieve tasks matching up to 50 trace IDs",
+        "action": "Get many tasks by trace IDs"
       }
     ],
     "noDataExpression": true
@@ -108,6 +120,42 @@ export const properties: INodeProperties[] = [
     },
     "required": true,
     "description": "Up to 50 comma-separated task IDs"
+  },
+  {
+    "displayName": "Trace ID",
+    "name": "traceId",
+    "type": "string",
+    "default": "",
+    "displayOptions": {
+      "show": {
+        "resource": [
+          "task"
+        ],
+        "operation": [
+          "getByTrace"
+        ]
+      }
+    },
+    "required": true,
+    "description": "The trace ID from the original image request"
+  },
+  {
+    "displayName": "Trace IDs",
+    "name": "traceIds",
+    "type": "string",
+    "default": "",
+    "displayOptions": {
+      "show": {
+        "resource": [
+          "task"
+        ],
+        "operation": [
+          "getManyByTrace"
+        ]
+      }
+    },
+    "required": true,
+    "description": "Up to 50 comma-separated trace IDs from original image requests"
   },
   {
     "displayName": "Prompt",

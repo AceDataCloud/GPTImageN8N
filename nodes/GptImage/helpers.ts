@@ -84,13 +84,13 @@ export function imageUrls(
     throw new Error(`Provide ${min} to ${max} image URLs, one per line`);
   return values.map((v) => publicUrl(v, "Image URL", allowData));
 }
-export function taskIds(value: unknown): string[] {
-  const ids = requiredText(value, "Task IDs")
+export function taskIds(value: unknown, label = "Task IDs"): string[] {
+  const ids = requiredText(value, label)
     .split(/[,\n]/)
     .map((v) => v.trim())
     .filter(Boolean);
   if (!ids.length || ids.length > 50)
-    throw new Error("Provide between 1 and 50 task IDs");
+    throw new Error(`Provide between 1 and 50 ${label}`);
   return ids;
 }
 export function callback(options: IDataObject, body: IDataObject): void {

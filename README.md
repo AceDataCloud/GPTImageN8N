@@ -29,7 +29,9 @@ See [n8n's installation guide](https://docs.n8n.io/integrations/community-nodes/
 | Image | Generate | Create images from text with size, quality and output controls |
 | Image | Edit | Edit one or more public image URLs, up to 16 references |
 | Task | Get | Retrieve one task's state, result, error and reported cost |
+| Task | Get by Trace ID | Recover one task using its original trace ID |
 | Task | Get Many | Retrieve up to 50 explicit task IDs as separate n8n items |
+| Task | Get Many by Trace IDs | Retrieve tasks matching up to 50 original trace IDs |
 
 ## Use the node
 
@@ -77,6 +79,8 @@ The token is masked and stored in n8n's credential store. The node sends Bearer 
 Import [Generate and wait](examples/generate-and-wait.json), assign credentials to **Create** and **Get Task**, and edit the generation parameters. One manual execution submits once, then queries every 15 seconds. The loop has a 30-minute deadline and explicit failure handling. A deadline stops waiting; it does not cancel a submitted service task.
 
 Import [AI Agent task tool](examples/ai-agent-task-tool.json) to use the node as a read-only tool. Replace the sample task ID, configure the chat model and select the service credential. The agent queries a task once; it does not create media.
+
+With version 0.1.4 or newer, import [Recover a GPT Image task by trace ID](examples/recover-task-by-trace-id.json) when you kept the original trace ID and lost the task ID. Enter that trace ID in **Original Trace ID**, select the GPT Image credential authorized for the original task, then run the workflow once. It queries the existing task and returns its task ID and status. Keep the final image from `data` when `finished` and `successful` are true. For several original trace IDs, use **Get Many by Trace IDs**. The batch response includes the matching tasks.
 
 Additional examples are in [examples/](examples/). They contain no credentials and no pinned or fabricated output.
 

@@ -73,10 +73,26 @@ export class GptImage implements INodeType {
                 "Task ID",
               ),
             };
+          else if (operation === "getByTrace")
+            body = {
+              action: "retrieve",
+              trace_id: requiredText(
+                this.getNodeParameter("traceId", index),
+                "Trace ID",
+              ),
+            };
           else if (operation === "getMany")
             body = {
               action: "retrieve_batch",
               ids: taskIds(this.getNodeParameter("taskIds", index)),
+            };
+          else if (operation === "getManyByTrace")
+            body = {
+              action: "retrieve_batch",
+              trace_ids: taskIds(
+                this.getNodeParameter("traceIds", index),
+                "Trace IDs",
+              ),
             };
           else
             throw new NodeOperationError(
@@ -89,7 +105,8 @@ export class GptImage implements INodeType {
             "/openai/tasks",
             body,
           );
-          const records = operation === "getMany" ? response.items : [response];
+          const batch = operation === "getMany" || operation === "getManyByTrace";
+          const records = batch ? response.items : [response];
           if (!Array.isArray(records))
             throw new NodeOperationError(
               this.getNode(),

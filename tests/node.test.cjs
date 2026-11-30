@@ -146,6 +146,79 @@ test("batch query emits separate items and preserves item links", async () => {
   assert.equal(items.length, 2);
   assert.deepEqual(items[1].pairedItem, { item: 0 });
 });
+test("trace lookup recovers the original task ID and media with one read-only request", async () => {
+  const image = "https://example.com/original.png";
+  const ctx = context(
+    { resource: "task", operation: "getByTrace", traceId: " original-trace " },
+    [
+      {
+        id: "original-task",
+        trace_id: "original-trace",
+        finished_at: 1,
+        response: { success: true, data: [{ url: image }] },
+      },
+    ],
+  );
+  const [items] = await node.execute.call(ctx);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal(ctx.calls[0].url, "https://api.acedata.cloud/openai/tasks");
+  assert.deepEqual(ctx.calls[0].body, {
+    action: "retrieve",
+    trace_id: "original-trace",
+  });
+  assert.equal(items[0].json.taskId, "original-task");
+  assert.equal(items[0].json.traceId, "original-trace");
+  assert.equal(items[0].json.status, "succeeded");
+  assert.deepEqual(items[0].json.data, [{ url: image }]);
+});
+test("trace batch keeps matching task records and terminal failures", async () => {
+  const ctx = context(
+    {
+      resource: "task",
+      operation: "getManyByTrace",
+      traceIds: "pending-trace, missing-trace\n failed-trace",
+    },
+    [
+      {
+        items: [
+          { id: "pending-task", trace_id: "pending-trace" },
+          {
+            id: "failed-task",
+            trace_id: "failed-trace",
+            response: { success: false, error: { code: "rejected" } },
+          },
+        ],
+      },
+    ],
+  );
+  const [items] = await node.execute.call(ctx);
+  assert.equal(ctx.calls.length, 1);
+  assert.deepEqual(ctx.calls[0].body, {
+    action: "retrieve_batch",
+    trace_ids: ["pending-trace", "missing-trace", "failed-trace"],
+  });
+  assert.deepEqual(items.map((item) => item.json.taskId), [
+    "pending-task",
+    "failed-task",
+  ]);
+  assert.deepEqual(items.map((item) => item.json.status), [
+    "processing",
+    "failed",
+  ]);
+  assert.deepEqual(items[1].pairedItem, { item: 0 });
+});
+test("trace lookup validates input before sending a task request", async () => {
+  const invalidParameters = [
+    { operation: "getByTrace", traceId: " " },
+    { operation: "getManyByTrace", traceIds: ",\n," },
+    { operation: "getManyByTrace", traceIds: Array(51).fill("trace").join(",") },
+  ];
+  for (const parameters of invalidParameters) {
+    const ctx = context({ resource: "task", ...parameters }, []);
+    await assert.rejects(node.execute.call(ctx), /trace id/i);
+    assert.equal(ctx.calls.length, 0);
+  }
+});
 test("empty or excessive batch IDs and missing tasks fail clearly", async () => {
   for (const taskIds of ["", Array(51).fill("id").join(",")]) {
     const ctx = context(
