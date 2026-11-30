@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Add single and batch trace ID lookups for existing GPT Image jobs.
+- Add a read-only recovery workflow that looks up the original job after a lost task ID.
+
 ## 0.1.3 — 2026-11-28
 
 - Show GPT Image as the node name and use the matching service name in credentials.
