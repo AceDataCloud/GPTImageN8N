@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Correct the General Application key setup instructions in the packaged README.
+
 ## 0.1.4
 
 - Add single and batch trace ID lookups for existing GPT Image jobs.
