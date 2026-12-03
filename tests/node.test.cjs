@@ -93,7 +93,7 @@ test("task states distinguish acknowledgment, processing, success and failure", 
     taskResult({
       id: "a",
       finished_at: 1,
-      response: { data: [{ url: "https://example.com/a.png" }] },
+      response: { success: true, data: [{ url: "https://example.com/a.png" }] },
     }).status,
     "succeeded",
   );
@@ -105,17 +105,18 @@ test("task states distinguish acknowledgment, processing, success and failure", 
     }).status,
     "failed",
   );
-  const voice = taskResult({
+  const missingImage = taskResult({
     id: "a",
     finished_at: 1,
     response: {
-      audio_url: "https://example.com/a.mp3",
+      success: true,
+      data: [],
       cost: { amount: 1, currency: "credit" },
     },
   });
-  assert.equal(voice.status, "succeeded");
-  assert.equal(voice.data.audio_url, "https://example.com/a.mp3");
-  assert.equal(voice.cost.amount, 1);
+  assert.equal(missingImage.status, "failed");
+  assert.equal(missingImage.error.code, "missing_image");
+  assert.equal(missingImage.cost.amount, 1);
 });
 test("query emits failed task data instead of treating it as a successful generation", async () => {
   const ctx = context(
@@ -197,21 +198,24 @@ test("trace batch keeps matching task records and terminal failures", async () =
     action: "retrieve_batch",
     trace_ids: ["pending-trace", "missing-trace", "failed-trace"],
   });
-  assert.deepEqual(items.map((item) => item.json.taskId), [
-    "pending-task",
-    "failed-task",
-  ]);
-  assert.deepEqual(items.map((item) => item.json.status), [
-    "processing",
-    "failed",
-  ]);
+  assert.deepEqual(
+    items.map((item) => item.json.taskId),
+    ["pending-task", "failed-task"],
+  );
+  assert.deepEqual(
+    items.map((item) => item.json.status),
+    ["processing", "failed"],
+  );
   assert.deepEqual(items[1].pairedItem, { item: 0 });
 });
 test("trace lookup validates input before sending a task request", async () => {
   const invalidParameters = [
     { operation: "getByTrace", traceId: " " },
     { operation: "getManyByTrace", traceIds: ",\n," },
-    { operation: "getManyByTrace", traceIds: Array(51).fill("trace").join(",") },
+    {
+      operation: "getManyByTrace",
+      traceIds: Array(51).fill("trace").join(","),
+    },
   ];
   for (const parameters of invalidParameters) {
     const ctx = context({ resource: "task", ...parameters }, []);
@@ -343,4 +347,190 @@ test("custom valid size and output controls reach the API", async () => {
   assert.equal(ctx.calls[0].body.size, "3840x2160");
   assert.equal(ctx.calls[0].body.output_format, "webp");
   assert.equal(ctx.calls[0].body.output_compression, 80);
+});
+
+test("the node lists all 17 GPT Image model IDs from both public endpoint contracts", () => {
+  const field = node.description.properties.find((p) => p.name === "model");
+  const options = field.options.map((x) => x.value);
+  const expected = [
+    "gpt-image-1",
+    "gpt-image-1.5",
+    "gpt-image-2",
+    "gpt-image-2:reverse",
+    "gpt-image-2:official",
+    ...["2.5", "2.6"].flatMap((v) =>
+      ["flare", "sunburst"].flatMap((name) =>
+        ["", ":reverse", ":official"].map(
+          (suffix) => `gpt-image-${v}-${name}${suffix}`,
+        ),
+      ),
+    ),
+  ];
+  assert.deepEqual(new Set(options), new Set(expected));
+});
+
+test("2.6 GIF options and 512 preview size reach generation and editing unchanged", async () => {
+  for (const operation of ["generate", "edit"]) {
+    const ctx = context(
+      {
+        ...create,
+        operation,
+        model: "gpt-image-2.6-flare:reverse",
+        size: "512x512",
+        quality: "max",
+        ...(operation === "edit"
+          ? { imageUrls: "https://example.com/ref.png" }
+          : {}),
+        options: {
+          outputFormat: "gif",
+          complexity: "medium",
+          frameCount: 9,
+          frameDurationMs: 200,
+        },
+      },
+      [{ task_id: "gif" }],
+    );
+    await node.execute.call(ctx);
+    assert.equal(ctx.calls.length, 1);
+    assert.deepEqual(
+      Object.fromEntries(
+        [
+          "model",
+          "size",
+          "quality",
+          "output_format",
+          "complexity",
+          "frame_count",
+          "frame_duration_ms",
+        ].map((key) => [key, ctx.calls[0].body[key]]),
+      ),
+      {
+        model: "gpt-image-2.6-flare:reverse",
+        size: "512x512",
+        quality: "max",
+        output_format: "gif",
+        complexity: "medium",
+        frame_count: 9,
+        frame_duration_ms: 200,
+      },
+    );
+  }
+});
+
+test("2.6 static markup reaches edit in the documented string and object forms", async () => {
+  for (const markup of [
+    "https://example.com/overlay.png",
+    '{"image_url":"https://example.com/overlay.png"}',
+  ]) {
+    const ctx = context(
+      {
+        ...create,
+        operation: "edit",
+        model: "gpt-image-2.6-sunburst:official",
+        imageUrls: "https://example.com/ref.png",
+        options: { markup },
+      },
+      [{ task_id: "edit" }],
+    );
+    await node.execute.call(ctx);
+    assert.deepEqual(
+      ctx.calls[0].body.markup,
+      markup.startsWith("{") ? JSON.parse(markup) : markup,
+    );
+  }
+});
+
+test("unsupported advanced combinations fail before image submission", async () => {
+  const invalid = [
+    { model: "gpt-image-2", quality: "max" },
+    { model: "gpt-image-2.5-flare", options: { outputFormat: "gif" } },
+    { model: "gpt-image-2.5-flare", options: { complexity: "high" } },
+    { model: "gpt-image-2.6-flare", options: { frameCount: 9 } },
+    {
+      model: "gpt-image-2.6-flare",
+      options: { outputFormat: "gif", frameCount: 1 },
+    },
+    {
+      model: "gpt-image-2.6-flare",
+      options: { outputFormat: "gif", frameDurationMs: 19 },
+    },
+    {
+      model: "gpt-image-2.6-flare",
+      options: { outputFormat: "gif", outputCompression: 50 },
+    },
+    {
+      model: "gpt-image-2.6-flare",
+      operation: "edit",
+      imageUrls: "https://example.com/ref.png",
+      options: {
+        outputFormat: "gif",
+        markup: "https://example.com/overlay.png",
+      },
+    },
+    {
+      model: "gpt-image-2.5-flare",
+      operation: "edit",
+      imageUrls: "https://example.com/ref.png",
+      options: { markup: "https://example.com/overlay.png" },
+    },
+  ];
+  for (const parameters of invalid) {
+    const ctx = context({ ...create, ...parameters }, []);
+    await assert.rejects(node.execute.call(ctx));
+    assert.equal(ctx.calls.length, 0);
+  }
+});
+
+test("simplified task output requires a finished result and an image", async () => {
+  const preview = {
+    id: "a",
+    finished_at: null,
+    response: {
+      success: true,
+      data: [{ url: "https://example.com/preview.png" }],
+    },
+  };
+  const pending = taskResult(preview);
+  assert.equal(pending.status, "processing");
+  assert.equal(pending.successful, null);
+  assert.equal(pending.data, null);
+  const missing = taskResult({
+    id: "a",
+    finished_at: 1,
+    response: { success: true, data: [] },
+  });
+  assert.equal(missing.status, "failed");
+  assert.equal(missing.error.code, "missing_image");
+  const done = taskResult({
+    id: "a",
+    finished_at: 1,
+    response: { success: true, data: [{ b64_json: "abc" }] },
+  });
+  assert.equal(done.status, "succeeded");
+  assert.deepEqual(done.data, [{ b64_json: "abc" }]);
+});
+
+test("task lookups reject response identities unrelated to the requested originals", async () => {
+  for (const [parameters, response] of [
+    [
+      { operation: "get", taskId: "requested" },
+      {
+        id: "other",
+        finished_at: 1,
+        response: {
+          success: true,
+          data: [{ url: "https://example.com/a.png" }],
+        },
+      },
+    ],
+    [
+      { operation: "getByTrace", traceId: "trace" },
+      { id: "a", trace_id: "other" },
+    ],
+    [{ operation: "getMany", taskIds: "a,b" }, { items: [{ id: "other" }] }],
+  ]) {
+    const ctx = context({ resource: "task", ...parameters }, [response]);
+    await assert.rejects(node.execute.call(ctx), /different|unexpected/i);
+    assert.equal(ctx.calls.length, 1);
+  }
 });

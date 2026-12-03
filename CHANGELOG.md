@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Add GPT Image 2.6 and missing explicit reverse model choices, plus supported quality, GIF, complexity and static annotation controls.
+- Keep image tasks pending until a finished image result exists and reject mismatched task identities.
+
 ## 0.1.6
 
 - Clarify how to create the first API key from the General application card.
