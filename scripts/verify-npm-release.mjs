@@ -79,8 +79,11 @@ const discovery = manifest.n8n.nodes.map((path) => {
   return { node: codex.node, aliases: codex.alias, resources: codex.resources };
 });
 const readme = read("README.md");
+const correctedGuideVersion = [0, 1, 5];
+const guideDifference = parts.findIndex((part, index) => part !== correctedGuideVersion[index]);
+const usesCorrectedGuide = guideDifference < 0 || parts[guideDifference] > correctedGuideVersion[guideDifference];
 for (const text of [
-  "Initialize General Application",
+  usesCorrectedGuide ? "Create API Key" : "Initialize General Application",
   "Manage Keys",
   "Allowed APIs",
   "utm_source=opensource",
@@ -88,6 +91,8 @@ for (const text of [
   "utm_campaign=evergreen",
 ])
   assert.ok(readme.includes(text), `Missing onboarding ${text}`);
+if (usesCorrectedGuide)
+  assert.ok(!readme.includes("Initialize General Application"), "Outdated onboarding step");
 await writeFile(`${directory}/README.md`, readme);
 const receipt = {
   checkedAt: new Date().toISOString(),
