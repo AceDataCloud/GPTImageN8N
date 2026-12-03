@@ -103,33 +103,97 @@ export function callback(options: IDataObject, body: IDataObject): void {
 }
 export function taskResult(record: IDataObject): IDataObject {
   const response = object(record.response);
-  const state = String(record.state ?? record.status ?? "").toLowerCase();
+  const data = response.data ?? null;
+  const items = Array.isArray(data) ? data : [data];
+  const states = [
+    record.state,
+    record.status,
+    response.state,
+    response.status,
+    ...items.flatMap((item) => [object(item).state, object(item).status]),
+  ]
+    .filter((state): state is string => typeof state === "string" && !!state)
+    .map((state) => state.toLowerCase());
+  const active = states.some((state) =>
+    [
+      "pending",
+      "queued",
+      "running",
+      "processing",
+      "in_progress",
+      "submitted",
+    ].includes(state),
+  );
+  const finishedAt =
+    typeof record.finished_at === "number" &&
+    Number.isFinite(record.finished_at) &&
+    record.finished_at > 0;
+  const error = response.error ?? record.error;
+  const hasError =
+    error !== null && typeof error === "object"
+      ? Object.keys(error).length > 0
+      : Boolean(error);
   const failed =
-    response.success === false ||
-    record.success === false ||
-    Boolean(response.error) ||
-    Boolean(record.error) ||
-    ["failed", "error", "cancelled", "canceled"].includes(state);
-  const data =
-    response.data ??
-    (typeof response.audio_url === "string"
-      ? { audio_url: response.audio_url }
-      : null);
-  const complete =
-    !failed &&
-    (response.success === true ||
-      ["succeeded", "success", "completed", "complete"].includes(state) ||
-      (Boolean(record.finished_at) && data !== null));
+    hasError ||
+    states.some((state) =>
+      ["failed", "error", "cancelled", "canceled", "rejected"].includes(state),
+    ) ||
+    (finishedAt && (response.success === false || record.success === false));
+  const successSignal =
+    response.success === true ||
+    record.success === true ||
+    states.some((state) =>
+      ["succeeded", "success", "completed", "complete", "finished"].includes(
+        state,
+      ),
+    );
+  const hasImage = items.some((item) => {
+    const entry = object(item);
+    return (
+      (typeof entry.url === "string" && /^https?:\/\//i.test(entry.url)) ||
+      (typeof entry.b64_json === "string" && entry.b64_json.length > 0)
+    );
+  });
+  const terminal = finishedAt && !failed && !active && successSignal;
+  const missingImage = terminal && !hasImage;
+  const complete = terminal && hasImage;
   return {
     taskId: record.id ?? record.task_id ?? "",
-    status: failed ? "failed" : complete ? "succeeded" : "processing",
-    finished: failed || complete,
-    successful: failed ? false : complete ? true : null,
-    data,
-    error: response.error ?? record.error ?? null,
+    status:
+      failed || missingImage ? "failed" : complete ? "succeeded" : "processing",
+    finished: failed || missingImage || complete,
+    successful: failed || missingImage ? false : complete ? true : null,
+    data: complete ? data : null,
+    error: missingImage
+      ? {
+          code: "missing_image",
+          message: "The finished task did not return an image.",
+        }
+      : (error ?? null),
     traceId: record.trace_id ?? response.trace_id ?? null,
     cost: response.cost ?? null,
   };
+}
+
+export function validateTaskIdentity(
+  record: IDataObject,
+  ids: string[],
+  traces: string[],
+): void {
+  const id = String(record.id ?? record.task_id ?? "");
+  const trace = String(
+    record.trace_id ?? object(record.response).trace_id ?? "",
+  );
+  const innerId = object(record.response).task_id;
+  if (typeof innerId === "string" && innerId.toLowerCase() !== id.toLowerCase())
+    throw new Error("The service returned a different task ID");
+  if (
+    ids.length &&
+    !ids.some((value) => value.toLowerCase() === id.toLowerCase())
+  )
+    throw new Error("The service returned an unexpected task ID");
+  if (traces.length && !traces.includes(trace))
+    throw new Error("The service returned an unexpected trace ID");
 }
 export function submissionResult(response: IDataObject): IDataObject {
   if (typeof response.task_id !== "string" || !response.task_id)

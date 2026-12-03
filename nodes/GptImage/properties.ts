@@ -1,4 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
+import { gptImageModels } from './models';
 export const properties: INodeProperties[] = [
   {
     "displayName": "Resource",
@@ -187,40 +188,7 @@ export const properties: INodeProperties[] = [
         ]
       }
     },
-    "options": [
-      {
-        "name": "gpt-image-1",
-        "value": "gpt-image-1"
-      },
-      {
-        "name": "gpt-image-1.5",
-        "value": "gpt-image-1.5"
-      },
-      {
-        "name": "gpt-image-2",
-        "value": "gpt-image-2"
-      },
-      {
-        "name": "gpt-image-2:official",
-        "value": "gpt-image-2:official"
-      },
-      {
-        "name": "gpt-image-2.5-flare",
-        "value": "gpt-image-2.5-flare"
-      },
-      {
-        "name": "gpt-image-2.5-flare:official",
-        "value": "gpt-image-2.5-flare:official"
-      },
-      {
-        "name": "gpt-image-2.5-sunburst",
-        "value": "gpt-image-2.5-sunburst"
-      },
-      {
-        "name": "gpt-image-2.5-sunburst:official",
-        "value": "gpt-image-2.5-sunburst:official"
-      }
-    ]
+    "options": gptImageModels.map((value) => ({ name: value, value }))
   },
   {
     "displayName": "Image URLs",
@@ -285,6 +253,14 @@ export const properties: INodeProperties[] = [
       {
         "name": "Medium",
         "value": "medium"
+      },
+      {
+        "name": "Max (2.5/2.6)",
+        "value": "max"
+      },
+      {
+        "name": "Xhigh (2.5/2.6)",
+        "value": "xhigh"
       }
     ]
   },
@@ -371,6 +347,34 @@ export const properties: INodeProperties[] = [
         "description": "Optional HTTPS webhook to receive the final result"
       },
       {
+        "displayName": "Complexity",
+        "name": "complexity",
+        "type": "options",
+        "default": "high",
+        "description": "Composition planning for GPT Image 2.6 only",
+        "options": [
+          { "name": "High", "value": "high" },
+          { "name": "Low", "value": "low" },
+          { "name": "Medium", "value": "medium" }
+        ]
+      },
+      {
+        "displayName": "GIF Frame Count",
+        "name": "frameCount",
+        "type": "number",
+        "default": 9,
+        "description": "Number of frames, only when Output Format is GIF",
+        "typeOptions": { "minValue": 2, "maxValue": 16, "numberPrecision": 0 }
+      },
+      {
+        "displayName": "GIF Frame Duration (ms)",
+        "name": "frameDurationMs",
+        "type": "number",
+        "default": 200,
+        "description": "Duration per frame in milliseconds, only when Output Format is GIF",
+        "typeOptions": { "minValue": 20, "maxValue": 655350, "numberPrecision": 0 }
+      },
+      {
         "displayName": "Input Fidelity",
         "name": "inputFidelity",
         "type": "options",
@@ -386,6 +390,13 @@ export const properties: INodeProperties[] = [
           }
         ],
         "description": "Reference preservation for image editing"
+      },
+      {
+        "displayName": "Markup",
+        "name": "markup",
+        "type": "string",
+        "default": "",
+        "description": "For static GPT Image 2.6 edits, an HTTPS URL, PNG data URL or image_url JSON object for a transparent annotation matching the first reference image"
       },
       {
         "displayName": "Output Compression",
@@ -404,6 +415,10 @@ export const properties: INodeProperties[] = [
         "type": "options",
         "default": "png",
         "options": [
+          {
+            "name": "gif",
+            "value": "gif"
+          },
           {
             "name": "jpeg",
             "value": "jpeg"

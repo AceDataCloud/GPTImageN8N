@@ -15,6 +15,7 @@ import {
   submissionResult,
   taskIds,
   taskResult,
+  validateTaskIdentity,
 } from "./helpers";
 import { properties } from "./properties";
 import { buildRequest } from "./request";
@@ -105,7 +106,8 @@ export class GptImage implements INodeType {
             "/openai/tasks",
             body,
           );
-          const batch = operation === "getMany" || operation === "getManyByTrace";
+          const batch =
+            operation === "getMany" || operation === "getManyByTrace";
           const records = batch ? response.items : [response];
           if (!Array.isArray(records))
             throw new NodeOperationError(
@@ -118,6 +120,19 @@ export class GptImage implements INodeType {
               this.getNode(),
               "The task was not found. Check the task ID and API credential",
             );
+          const ids =
+            typeof body.id === "string"
+              ? [body.id]
+              : Array.isArray(body.ids)
+                ? (body.ids as string[])
+                : [];
+          const traces =
+            typeof body.trace_id === "string"
+              ? [body.trace_id]
+              : Array.isArray(body.trace_ids)
+                ? (body.trace_ids as string[])
+                : [];
+          for (const record of valid) validateTaskIdentity(record, ids, traces);
           result.push(
             ...output(
               this,

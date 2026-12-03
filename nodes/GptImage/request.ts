@@ -1,4 +1,5 @@
 import type { IDataObject, IExecuteFunctions } from "n8n-workflow";
+import { NodeOperationError } from "n8n-workflow";
 import {
   callback,
   choice,
@@ -6,7 +7,9 @@ import {
   object,
   requiredText,
   imageUrls,
+  publicUrl,
 } from "./helpers";
+import { gptImageModels } from "./models";
 export function buildRequest(
   context: IExecuteFunctions,
   index: number,
@@ -17,16 +20,23 @@ export function buildRequest(
   const options = object(get("options", {}));
 
   const action = choice(operation, "Operation", ["generate", "edit"]);
-  const model = choice(get("model"), "Model", [
-    "gpt-image-1",
-    "gpt-image-1.5",
-    "gpt-image-2",
-    "gpt-image-2:official",
-    "gpt-image-2.5-flare",
-    "gpt-image-2.5-flare:official",
-    "gpt-image-2.5-sunburst",
-    "gpt-image-2.5-sunburst:official",
-  ]);
+  const model = choice(get("model"), "Model", gptImageModels);
+  const is26 = /^gpt-image-2\.6-(flare|sunburst)(:(reverse|official))?$/.test(
+    model,
+  );
+  const advancedQuality =
+    /^gpt-image-2\.[56]-(flare|sunburst)(:(reverse|official))?$/.test(model);
+  const outputFormat = options.outputFormat
+    ? choice(options.outputFormat, "Output Format", [
+        "png",
+        "jpeg",
+        "webp",
+        "gif",
+      ])
+    : undefined;
+  const gif = outputFormat === "gif";
+  if (gif && !is26)
+    throw new Error("GIF output requires a GPT Image 2.6 model");
   const prompt = requiredText(get("prompt"), "Prompt");
   if (prompt.length > 32000)
     throw new Error("Prompt must contain at most 32000 characters");
@@ -35,7 +45,10 @@ export function buildRequest(
     if (!/^\d+x\d+$/.test(size))
       throw new Error("Size must be auto or WIDTHxHEIGHT");
     const [width, height] = size.split("x").map(Number);
-    if (model.startsWith("gpt-image-2")) {
+    if (gif) {
+      // GIF has a separate pixel budget; 512x512 is the public preview preset.
+      if (!width || !height) throw new Error("GIF size must be positive");
+    } else if (model.startsWith("gpt-image-2")) {
       if (
         width % 16 ||
         height % 16 ||
@@ -57,17 +70,24 @@ export function buildRequest(
   ]);
   if (format === "b64_json" && count !== 1)
     throw new Error("Base64 JSON supports only one image per request");
+  const quality = choice(get("quality", "auto"), "Quality", [
+    "auto",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  if (["xhigh", "max"].includes(quality) && !advancedQuality)
+    throw new Error(
+      "xhigh and max quality require a GPT Image 2.5 or 2.6 model",
+    );
   const body: IDataObject = {
     model,
     prompt,
     size,
     n: count,
-    quality: choice(get("quality", "auto"), "Quality", [
-      "auto",
-      "low",
-      "medium",
-      "high",
-    ]),
+    quality,
     response_format: format,
     async: true,
   };
@@ -78,12 +98,9 @@ export function buildRequest(
       "opaque",
       "transparent",
     ]);
-  if (options.outputFormat)
-    body.output_format = choice(options.outputFormat, "Output Format", [
-      "png",
-      "jpeg",
-      "webp",
-    ]);
+  if (outputFormat) body.output_format = outputFormat;
+  if (gif && options.outputCompression !== undefined)
+    throw new Error("GIF cannot be combined with output compression");
   if (options.outputCompression !== undefined)
     body.output_compression = integer(
       options.outputCompression,
@@ -91,6 +108,55 @@ export function buildRequest(
       0,
       100,
     );
+  if (options.complexity) {
+    if (!is26) throw new Error("Composition complexity requires GPT Image 2.6");
+    body.complexity = choice(options.complexity, "Complexity", [
+      "low",
+      "medium",
+      "high",
+    ]);
+  }
+  for (const [source, target, label, min, max] of [
+    ["frameCount", "frame_count", "GIF Frame Count", 2, 16],
+    ["frameDurationMs", "frame_duration_ms", "GIF Frame Duration", 20, 655350],
+  ] as const) {
+    if (options[source] !== undefined) {
+      if (!gif) throw new Error(`${label} requires GIF output`);
+      body[target] = integer(options[source], label, min, max);
+    }
+  }
+  if (options.markup) {
+    if (action !== "edit" || !is26 || gif)
+      throw new Error("Markup requires a static GPT Image 2.6 edit");
+    let markup: unknown = options.markup;
+    if (typeof markup === "string" && markup.trim().startsWith("{")) {
+      try {
+        markup = JSON.parse(markup);
+      } catch {
+        throw new NodeOperationError(
+          context.getNode(),
+          "Markup must be a URL or image_url object",
+        );
+      }
+    }
+    const obj = object(markup);
+    if (typeof markup !== "string") {
+      if (Object.keys(obj).length !== 1 || typeof obj.image_url !== "string")
+        throw new Error("Markup object must contain only image_url");
+      markup = obj.image_url;
+    }
+    const url = publicUrl(markup, "Markup", true);
+    if (
+      !url.startsWith("https://") &&
+      !url.startsWith("data:image/png;base64,")
+    )
+      throw new Error("Markup must be an HTTPS URL or PNG data URL");
+    body.markup =
+      typeof options.markup === "string" &&
+      options.markup.trim().startsWith("{")
+        ? { image_url: url }
+        : url;
+  }
   if (action === "edit" && options.inputFidelity)
     body.input_fidelity = choice(options.inputFidelity, "Input Fidelity", [
       "high",
