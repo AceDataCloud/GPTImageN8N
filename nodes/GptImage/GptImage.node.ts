@@ -19,6 +19,7 @@ import {
 } from "./helpers";
 import { properties } from "./properties";
 import { buildRequest } from "./request";
+import { binaryEditBody } from "./binary";
 export class GptImage implements INodeType {
   description: INodeTypeDescription = {
     displayName: "GPT Image",
@@ -149,13 +150,16 @@ export class GptImage implements INodeType {
             "Select a supported resource",
           );
         const spec = buildRequest(this, index);
+        const multipart = spec.binaryEdit
+          ? await binaryEditBody(this, index, spec.body, spec.binaryEdit)
+          : undefined;
         const response = await request(
           this,
           credential,
           spec.endpoint,
-          spec.body,
+          multipart?.body ?? spec.body,
           "POST",
-          spec.headers,
+          multipart?.headers ?? spec.headers,
         );
         const normalized = submissionResult(response);
         result.push(...output(this, [simplify ? normalized : response], index));
