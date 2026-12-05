@@ -44,7 +44,7 @@ async function binaryPart(
     throw new Error("Mask must not exceed 4 MiB");
   if (!isMask && bytes.length > MAX_IMAGE_BYTES)
     throw new Error(
-      "Each image must be smaller than 40 MiB; use an image URL for larger files",
+      "Each image must be smaller than 40 MiB; reduce its size or use an image URL for an edit without a mask",
     );
   return { bytes, mime, extension: imageTypes[mime] };
 }
@@ -64,7 +64,7 @@ export async function binaryEditBody(
     total += chunk.length;
     if (total > MAX_MULTIPART_BYTES)
       throw new Error(
-        "The complete image upload must not exceed 45 MiB; use image URLs for larger requests",
+        "The complete image upload must not exceed 45 MiB; reduce its size or use image URLs for an edit without a mask",
       );
     chunks.push(chunk);
   };
