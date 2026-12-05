@@ -16,9 +16,11 @@ Maintained by **Ace Data Cloud**, connecting to **AceDataCloud's API**. This is 
 - Edit up to 16 reference images from n8n binary fields or public URLs, with explicit size and quality settings.
 - Create PNG, JPEG, WebP or GPT Image 2.6 GIF assets for downstream content pipelines.
 
+Binary image and mask inputs require version 0.1.8 or later. Check the [published npm versions](https://www.npmjs.com/package/@acedatacloud/n8n-nodes-gpt-image) before installing; version 0.1.7 supports editing through public image URLs.
+
 ## Installation
 
-In self-hosted n8n, open **Settings → Community nodes → Install**, enter `@acedatacloud/n8n-nodes-gpt-image`, review the package and install. To reproduce this release exactly, use `@acedatacloud/n8n-nodes-gpt-image@0.1.8`.
+In self-hosted n8n, open **Settings → Community nodes → Install**, enter `@acedatacloud/n8n-nodes-gpt-image`, review the package and install. To pin an existing release, append a version shown on npm, for example `@acedatacloud/n8n-nodes-gpt-image@0.1.7`.
 
 See [n8n's installation guide](https://docs.n8n.io/integrations/community-nodes/installation-and-management/). n8n Cloud requires verified community nodes. npm publication and verification are separate; check the n8n node panel for current Cloud availability.
 
