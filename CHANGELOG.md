@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- Edit images directly from n8n binary fields, with an optional binary PNG mask; existing URL-based workflows remain supported.
+
 ## 0.1.7
 
 - Add GPT Image 2.6 and missing explicit reverse model choices, plus supported quality, GIF, complexity and static annotation controls.

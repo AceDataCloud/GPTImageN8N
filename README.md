@@ -13,12 +13,12 @@ Maintained by **Ace Data Cloud**, connecting to **AceDataCloud's API**. This is 
 ## What you can build
 
 - Create marketing artwork and product imagery with GPT Image models.
-- Edit up to 16 reference images with explicit size and quality settings.
+- Edit up to 16 reference images from n8n binary fields or public URLs, with explicit size and quality settings.
 - Create PNG, JPEG, WebP or GPT Image 2.6 GIF assets for downstream content pipelines.
 
 ## Installation
 
-In self-hosted n8n, open **Settings → Community nodes → Install**, enter `@acedatacloud/n8n-nodes-gpt-image`, review the package and install. To reproduce this release exactly, use `@acedatacloud/n8n-nodes-gpt-image@0.1.7`.
+In self-hosted n8n, open **Settings → Community nodes → Install**, enter `@acedatacloud/n8n-nodes-gpt-image`, review the package and install. To reproduce this release exactly, use `@acedatacloud/n8n-nodes-gpt-image@0.1.8`.
 
 See [n8n's installation guide](https://docs.n8n.io/integrations/community-nodes/installation-and-management/). n8n Cloud requires verified community nodes. npm publication and verification are separate; check the n8n node panel for current Cloud availability.
 
@@ -95,9 +95,10 @@ Generated through this node with `gpt-image-2` during live validation:
 - Models: GPT Image 1/1.5 and GPT Image 2, 2.5 and 2.6 Flare/Sunburst with their listed `:reverse` and `:official` variants. DALL-E and Nano Banana have separate product nodes.
 - Static GPT Image 2 size: `auto` or `WIDTHxHEIGHT`, multiples of 16; at most 3840 per side, 655360–8294400 pixels, aspect ratio at most 3:1. Older models use the three common 1024/1536 presets.
 - `xhigh` and `max` quality require GPT Image 2.5 or 2.6. GPT Image 2.6 supports GIF and composition complexity; GIF frame count is 2–16 and frame duration is 20–655350 ms. For a preview use `512x512` or `auto`. GIF has a separate pixel budget, so static 4K limits do not establish valid GIF dimensions.
-- Static 2.6 edits may use a transparent PNG annotation as an HTTPS URL, PNG data URL or `{\"image_url\":\"...\"}` object. It must match the first reference image dimensions. GIF cannot be combined with markup or output compression. Local reference file and mask uploads are not included.
+- Static 2.6 edits may use a transparent PNG annotation as an HTTPS URL, PNG data URL or `{\"image_url\":\"...\"}` object. It must match the first reference image dimensions. GIF cannot be combined with markup or output compression.
 - Image count: 1–10; Base64 JSON output requires exactly one image.
-- Editing in this version accepts public HTTP(S) URLs. Local binary uploads and alpha-mask uploads are not included.
+- For an edit, choose **Image URLs** for public HTTP(S) references, or choose **Binary Data** and enter the names of the incoming n8n binary fields separated by commas (for example `data,reference`). Each PNG, JPEG or WebP image must be smaller than 40 MiB; the complete multipart request, including fields and boundaries, must not exceed 45 MiB. Use accessible image URLs for larger references. Binary values are uploaded directly to AceDataCloud and do not need a public URL.
+- With binary input, **Mask Binary Field** optionally names a PNG field up to 4 MiB with an alpha channel and the same dimensions as the first image. Fully transparent pixels mark the editable area. A mask cannot be combined with markup or GIF output.
 - `Input Fidelity` applies to editing. Model support for individual output options may differ; check current API documentation.
 
 ## Output and task states
@@ -121,7 +122,7 @@ HTTP/authentication/parameter errors fail the node with the API's error context.
 
 ## Data handling and compatibility
 
-Only configured text, model choices, media references and query parameters are sent to AceDataCloud. Input URLs must be accessible to the API. The node has no filesystem access, environment-variable access or telemetry, and no runtime dependencies beyond n8n's workflow API.
+Only configured text, model choices, selected binary fields or media references and query parameters are sent to AceDataCloud. Input URLs must be accessible to the API. The node has no filesystem access, environment-variable access or telemetry, and no runtime dependencies beyond n8n's workflow API.
 
 Built with the official `@n8n/node-cli`, strict community-package rules and Node.js 24. CI loads the package in current stable n8n **2.43.7**. Older n8n versions are not part of this release's compatibility test matrix. Icons are bundled from the existing Studio/service catalog; see [asset provenance](assets/README.md).
 

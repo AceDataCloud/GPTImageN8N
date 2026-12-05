@@ -191,6 +191,23 @@ export const properties: INodeProperties[] = [
     "options": gptImageModels.map((value) => ({ name: value, value }))
   },
   {
+    "displayName": "Image Input",
+    "name": "imageSource",
+    "type": "options",
+    "default": "url",
+    "displayOptions": {
+      "show": {
+        "resource": ["image"],
+        "operation": ["edit"]
+      }
+    },
+    "options": [
+      { "name": "Binary Data", "value": "binary" },
+      { "name": "Image URLs", "value": "url" }
+    ],
+    "description": "Choose existing n8n binary fields or publicly accessible image URLs"
+  },
+  {
     "displayName": "Image URLs",
     "name": "imageUrls",
     "type": "string",
@@ -202,6 +219,9 @@ export const properties: INodeProperties[] = [
         ],
         "operation": [
           "edit"
+        ],
+        "imageSource": [
+          "url"
         ]
       }
     },
@@ -210,6 +230,21 @@ export const properties: INodeProperties[] = [
       "rows": 3
     },
     "description": "One publicly accessible HTTP or HTTPS image URL per line, up to 16"
+  },
+  {
+    "displayName": "Image Binary Fields",
+    "name": "imageBinaryFields",
+    "type": "string",
+    "default": "data",
+    "displayOptions": {
+      "show": {
+        "resource": ["image"],
+        "operation": ["edit"],
+        "imageSource": ["binary"]
+      }
+    },
+    "required": true,
+    "description": "Names of up to 16 input binary fields, separated by commas. Each PNG, JPEG or WebP image must be smaller than 40 MiB; the complete upload is limited to 45 MiB"
   },
   {
     "displayName": "Size",
@@ -397,6 +432,13 @@ export const properties: INodeProperties[] = [
         "type": "string",
         "default": "",
         "description": "For static GPT Image 2.6 edits, an HTTPS URL, PNG data URL or image_url JSON object for a transparent annotation matching the first reference image"
+      },
+      {
+        "displayName": "Mask Binary Field",
+        "name": "maskBinaryField",
+        "type": "string",
+        "default": "",
+        "description": "With binary image input, the name of a PNG binary field with an alpha channel, up to 4 MiB and matching the first image's dimensions"
       },
       {
         "displayName": "Output Compression",

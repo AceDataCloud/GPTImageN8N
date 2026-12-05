@@ -13,7 +13,12 @@ import { gptImageModels } from "./models";
 export function buildRequest(
   context: IExecuteFunctions,
   index: number,
-): { endpoint: string; body: IDataObject; headers?: IDataObject } {
+): {
+  endpoint: string;
+  body: IDataObject;
+  headers?: IDataObject;
+  binaryEdit?: { imageFields: string[]; maskField?: string };
+} {
   const get = (name: string, fallback?: unknown) =>
     context.getNodeParameter(name, index, fallback as IDataObject);
   const operation = String(get("operation"));
@@ -91,7 +96,37 @@ export function buildRequest(
     response_format: format,
     async: true,
   };
-  if (action === "edit") body.image = imageUrls(get("imageUrls"), 1, 16);
+  let binaryEdit: { imageFields: string[]; maskField?: string } | undefined;
+  if (action === "edit") {
+    const source = choice(get("imageSource", "url"), "Image Input", [
+      "url",
+      "binary",
+    ]);
+    if (source === "url") body.image = imageUrls(get("imageUrls"), 1, 16);
+    else {
+      const imageFields = requiredText(
+        get("imageBinaryFields", "data"),
+        "Image Binary Fields",
+      )
+        .split(/[,\n]/)
+        .map((field) => field.trim())
+        .filter(Boolean);
+      if (!imageFields.length || imageFields.length > 16)
+        throw new Error("Provide between 1 and 16 image binary fields");
+      binaryEdit = { imageFields };
+    }
+  }
+  if (options.maskBinaryField) {
+    if (!binaryEdit)
+      throw new Error("A mask binary field requires binary image input");
+    if (options.markup)
+      throw new Error("A mask cannot be combined with markup");
+    if (gif) throw new Error("GIF cannot be combined with a mask");
+    binaryEdit.maskField = requiredText(
+      options.maskBinaryField,
+      "Mask Binary Field",
+    );
+  }
   if (options.background)
     body.background = choice(options.background, "Background", [
       "auto",
@@ -167,5 +202,6 @@ export function buildRequest(
     endpoint:
       action === "edit" ? "/openai/images/edits" : "/openai/images/generations",
     body,
+    binaryEdit,
   };
 }

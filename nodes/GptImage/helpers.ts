@@ -2,6 +2,7 @@ import { NodeApiError, NodeOperationError } from "n8n-workflow";
 import type {
   IDataObject,
   IExecuteFunctions,
+  IHttpRequestOptions,
   INodeExecutionData,
   JsonObject,
 } from "n8n-workflow";
@@ -210,7 +211,7 @@ export async function request(
   context: IExecuteFunctions,
   credential: string,
   endpoint: string,
-  body: IDataObject,
+  body: IDataObject | IHttpRequestOptions["body"],
   method: "GET" | "POST" = "POST",
   headers: IDataObject = {},
 ): Promise<IDataObject> {
@@ -222,7 +223,7 @@ export async function request(
       {
         method,
         url: `https://api.acedata.cloud${endpoint}`,
-        ...(method === "GET" ? { qs: body } : { body }),
+        ...(method === "GET" ? { qs: body as IDataObject } : { body }),
         headers,
         json: true,
         timeout: 60000,

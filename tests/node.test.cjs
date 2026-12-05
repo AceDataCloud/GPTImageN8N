@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { NodeHelpers } = require("n8n-workflow");
 const { GptImage } = require("../dist/nodes/GptImage/GptImage.node.js");
 const { taskResult } = require("../dist/nodes/GptImage/helpers.js");
 const {
@@ -8,7 +9,7 @@ const {
 function context(
   parameters,
   responses,
-  { count = 1, continueOnFail = false } = {},
+  { count = 1, continueOnFail = false, binary = {} } = {},
 ) {
   const calls = [];
   let next = 0;
@@ -28,6 +29,11 @@ function context(
     },
     continueOnFail: () => continueOnFail,
     helpers: {
+      assertBinaryData: (_index, name) => {
+        if (!binary[name]) throw new Error(`Missing binary field: ${name}`);
+        return binary[name];
+      },
+      getBinaryDataBuffer: async (_index, name) => binary[name].bytes,
       httpRequestWithAuthentication: async (credential, request) => {
         calls.push({ credential, ...request });
         const response = responses[next++];
@@ -318,6 +324,217 @@ test("URL editing uses the edit endpoint and preserves up to 16 references", asy
     "https://example.com/b.png",
   ]);
   assert.equal(ctx.calls[0].body.input_fidelity, "high");
+});
+test("binary editing sends the original image fields and mask as multipart with one async request", async () => {
+  const image = Buffer.from("first image fixture");
+  const second = Buffer.from("second image fixture");
+  const mask = Buffer.from("mask fixture");
+  const ctx = context(
+    {
+      ...create,
+      operation: "edit",
+      imageSource: "binary",
+      imageBinaryFields: "data, reference",
+      model: "gpt-image-2.6-flare",
+      options: {
+        maskBinaryField: "mask",
+        outputFormat: "png",
+        callbackUrl: "https://example.com/callback",
+      },
+    },
+    [{ task_id: "edit", trace_id: "trace" }],
+    {
+      binary: {
+        data: { mimeType: "image/png", bytes: image },
+        reference: {
+          mimeType: "application/octet-stream",
+          fileName: "reference.webp",
+          bytes: second,
+        },
+        mask: { mimeType: "image/png", bytes: mask },
+      },
+    },
+  );
+  const [items] = await node.execute.call(ctx);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal(
+    ctx.calls[0].url,
+    "https://api.acedata.cloud/openai/images/edits",
+  );
+  assert.ok(Buffer.isBuffer(ctx.calls[0].body));
+  const form = await new Request("https://example.com", {
+    method: "POST",
+    headers: ctx.calls[0].headers,
+    body: ctx.calls[0].body,
+  }).formData();
+  assert.equal(form.get("model"), "gpt-image-2.6-flare");
+  assert.equal(form.get("async"), "true");
+  assert.equal(form.get("n"), "1");
+  assert.equal(form.get("callback_url"), "https://example.com/callback");
+  const images = form.getAll("image[]");
+  assert.equal(images.length, 2);
+  assert.equal(images[0].type, "image/png");
+  assert.equal(images[1].type, "image/webp");
+  assert.deepEqual(Buffer.from(await images[0].arrayBuffer()), image);
+  assert.deepEqual(Buffer.from(await images[1].arrayBuffer()), second);
+  assert.deepEqual(Buffer.from(await form.get("mask").arrayBuffer()), mask);
+  assert.equal(items[0].json.taskId, "edit");
+  assert.deepEqual(items[0].pairedItem, { item: 0 });
+});
+
+test("binary editing preserves supported markup forms", async () => {
+  const binary = {
+    data: { mimeType: "image/png", bytes: Buffer.from("reference") },
+  };
+  for (const [markup, expected] of [
+    ["https://example.com/overlay.png", "https://example.com/overlay.png"],
+    [
+      '{"image_url":"https://example.com/overlay.png"}',
+      "https://example.com/overlay.png",
+    ],
+    ["data:image/png;base64,cG5n", "png"],
+  ]) {
+    const ctx = context(
+      {
+        ...create,
+        operation: "edit",
+        imageSource: "binary",
+        model: "gpt-image-2.6-flare",
+        options: { markup },
+      },
+      [{ task_id: "edit" }],
+      { binary },
+    );
+    await node.execute.call(ctx);
+    const form = await new Request("https://example.com", {
+      method: "POST",
+      headers: ctx.calls[0].headers,
+      body: ctx.calls[0].body,
+    }).formData();
+    const result = form.get("markup");
+    assert.equal(
+      typeof result === "string"
+        ? result
+        : Buffer.from(await result.arrayBuffer()).toString(),
+      expected,
+    );
+  }
+});
+
+test("binary input errors stop before any API request", async () => {
+  const binary = {
+    data: { mimeType: "image/png", bytes: Buffer.from("image") },
+    notImage: { mimeType: "text/plain", bytes: Buffer.from("text") },
+    tooLargeMask: {
+      mimeType: "image/png",
+      bytes: Buffer.alloc(4 * 1024 * 1024 + 1),
+    },
+  };
+  const invalid = [
+    { imageBinaryFields: Array(17).fill("data").join(",") },
+    { imageBinaryFields: "missing" },
+    { imageBinaryFields: "notImage" },
+    { options: { maskBinaryField: "tooLargeMask" } },
+    {
+      model: "gpt-image-2.6-flare",
+      options: { maskBinaryField: "data", markup: "https://example.com/m.png" },
+    },
+    {
+      model: "gpt-image-2.6-flare",
+      options: { maskBinaryField: "data", outputFormat: "gif" },
+    },
+  ];
+  for (const parameters of invalid) {
+    const ctx = context(
+      { ...create, operation: "edit", imageSource: "binary", ...parameters },
+      [],
+      { binary },
+    );
+    await assert.rejects(node.execute.call(ctx));
+    assert.equal(ctx.calls.length, 0);
+  }
+  const urlMask = context(
+    {
+      ...create,
+      operation: "edit",
+      imageUrls: "https://example.com/a.png",
+      options: { maskBinaryField: "data" },
+    },
+    [],
+    { binary },
+  );
+  await assert.rejects(node.execute.call(urlMask), /binary image input/);
+  assert.equal(urlMask.calls.length, 0);
+});
+
+test("legacy URL inputs remain visible with the new default input choice", () => {
+  const parameters = NodeHelpers.getNodeParameters(
+    node.description.properties,
+    {
+      resource: "image",
+      operation: "edit",
+      imageUrls: "https://example.com/a.png",
+    },
+    true,
+    false,
+    { typeVersion: 1 },
+    node.description,
+  );
+  assert.equal(parameters.imageSource, "url");
+  assert.equal(parameters.imageUrls, "https://example.com/a.png");
+});
+
+test("binary file size boundary is enforced before submission", async () => {
+  const params = { ...create, operation: "edit", imageSource: "binary" };
+  const atLimit = Buffer.alloc(40 * 1024 * 1024);
+  const accepted = context(params, [{ task_id: "ok" }], {
+    binary: {
+      data: { mimeType: "image/png", bytes: atLimit.subarray(0, -1) },
+    },
+  });
+  await node.execute.call(accepted);
+  assert.equal(accepted.calls.length, 1);
+  const rejected = context(params, [], {
+    binary: {
+      data: { mimeType: "image/png", bytes: atLimit },
+    },
+  });
+  await assert.rejects(node.execute.call(rejected), /smaller than 40 MiB/);
+  assert.equal(rejected.calls.length, 0);
+});
+
+test("complete multipart body includes boundaries and fields in the 45 MiB limit", async () => {
+  const params = {
+    ...create,
+    prompt: "中文 boundary test",
+    operation: "edit",
+    imageSource: "binary",
+    imageBinaryFields: "data,reference",
+  };
+  const inputs = (a, b) => ({
+    data: { mimeType: "image/png", bytes: a },
+    reference: { mimeType: "image/png", bytes: b },
+  });
+  const small = context(params, [{ task_id: "small" }], {
+    binary: inputs(Buffer.alloc(1), Buffer.alloc(1)),
+  });
+  await node.execute.call(small);
+  const overhead = small.calls[0].body.length - 2;
+  const first = Buffer.alloc(39 * 1024 * 1024);
+  const secondLength = 45 * 1024 * 1024 - overhead - first.length;
+  assert.ok(secondLength > 0);
+  const second = Buffer.alloc(secondLength + 1);
+  const exact = context(params, [{ task_id: "exact" }], {
+    binary: inputs(first, second.subarray(0, -1)),
+  });
+  await node.execute.call(exact);
+  assert.equal(exact.calls[0].body.length, 45 * 1024 * 1024);
+  const excess = context(params, [], { binary: inputs(first, second) });
+  await assert.rejects(
+    node.execute.call(excess),
+    /complete image upload must not exceed 45 MiB/,
+  );
+  assert.equal(excess.calls.length, 0);
 });
 test("pixel bounds, older model presets and base64 counts are validated before billing", async () => {
   for (const invalid of [
